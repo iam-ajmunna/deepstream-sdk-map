@@ -1,0 +1,203 @@
+# ==============================================================================
+# DEEPSTREAM MASTER CONFIGURATION TEMPLATE
+# Use this file as a starting blueprint for any vision AI project.
+# Uncomment the blocks needed and delete the rest.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. APPLICATION & PERFORMANCE
+# Controls the global behavior of the deepstream-app runner.
+# ------------------------------------------------------------------------------
+[application]
+enable-perf-measurement=1
+# How often (in seconds) the terminal prints the FPS metrics.
+perf-measurement-interval-sec=2
+
+# ------------------------------------------------------------------------------
+# 2. TILED DISPLAY (THE OUTPUT GRID)
+# Arranges multiple camera streams into a single grid view for standard monitors.
+# ------------------------------------------------------------------------------
+[tiled-display]
+enable=1
+# Number of rows and columns in the video grid. (e.g., 2x2 for 4 cameras)
+rows=2
+columns=2
+# Total resolution of the final combined grid output.
+width=1920
+height=1080
+gpu-id=0
+# 0=Default NVMM, 3=Unified Memory. Keep 0 for zero-memory copy.
+nvbuf-memory-type=0
+
+# ------------------------------------------------------------------------------
+# 3. VIDEO SOURCES (CAMERAS / FILES)
+# Define up to 128 sources by incrementing the tag: [source0], [source1]...
+# ------------------------------------------------------------------------------
+[source0]
+enable=1
+# SOURCE TYPES: 
+# 1 = Camera (V4L2 - USB Webcams)
+# 2 = Camera (CSI - Raspberry Pi / Jetson Cameras)
+# 3 = URI (Local File like .mp4 or .mkv)
+# 4 = RTSP (IP Cameras - Industry Standard)
+type=4
+# The URL or path to the stream.
+uri=rtsp://admin:password@192.168.1.100:554/stream1
+# Number of duplicate streams (Useful for stress-testing hardware with 1 camera).
+num-sources=1
+gpu-id=0
+# 0=Hardware Decode (NVDEC), 1=CPU Decode. ALWAYS use 0 for hardware acceleration.
+cudadec-memtype=0
+# How many frames to drop to save compute. 0 = analyze all, 1 = skip every other frame.
+drop-frame-interval=0
+# (RTSP ONLY) Drop late network packets instead of pausing the pipeline.
+latency=200
+
+# ------------------------------------------------------------------------------
+# 4. STREAM MULTIPLEXER (THE TRAFFIC CONTROLLER)
+# Batches multiple frames together to feed the GPU's parallel CUDA cores.
+# ------------------------------------------------------------------------------
+[streammux]
+gpu-id=0
+# CRITICAL: 1 = Network/Live Cameras, 0 = Local Files.
+live-source=1
+# MUST match the number of active [sourceX] blocks to maximize GPU parallelization.
+batch-size=4
+# Microseconds to wait for slow cameras before pushing the batch anyway. (40000 = 40ms)
+batched-push-timeout=40000
+# The resolution that ALL incoming streams are resized to before hitting the AI.
+width=1920
+height=1080
+enable-padding=0
+nvbuf-memory-type=0
+
+# ------------------------------------------------------------------------------
+# 5. PRIMARY INFERENCE ENGINE (THE DETECTOR)
+# The main AI model (e.g., YOLO, ResNet) that looks at the whole frame.
+# ------------------------------------------------------------------------------
+[primary-gie]
+enable=1
+gpu-id=0
+# The specific configuration file detailing the neural network's architecture.
+config-file=config_infer_primary.txt
+# Path to the compiled TensorRT engine file.
+model-engine-file=../models/primary_detector.engine
+# MUST match the streammux batch-size.
+batch-size=4
+# 0 = Infer on every frame. 1 = Infer every 2nd frame (Tracker handles the gaps).
+interval=0
+# Unique ID for this AI model (crucial for secondary engines to know who is who).
+gie-unique-id=1
+
+# ------------------------------------------------------------------------------
+# 6. OBJECT TRACKER
+# Assigns unique IDs to objects (e.g., "Person 5") and tracks them across frames.
+# ------------------------------------------------------------------------------
+[tracker]
+enable=1
+# Resolution the tracker uses internally. Lower = faster, Higher = more accurate.
+tracker-width=640
+tracker-height=384
+# Path to the DeepStream multi-object tracker library.
+ll-lib-file=/opt/nvidia/deepstream/deepstream/lib/libnvds_nvmultiobjecttracker.so
+# Configuration file for the specific tracking algorithm (NvDCF is highly recommended).
+ll-config-file=../configs/config_tracker_NvDCF_perf.yml
+gpu-id=0
+# 1 = Show the ID number next to the bounding box.
+display-tracking-id=1
+
+# ------------------------------------------------------------------------------
+# 7. SECONDARY INFERENCE ENGINE (CLASSIFIER / RECOGNIZER)
+# Operates ONLY on the cropped bounding boxes found by the Primary Engine.
+# ------------------------------------------------------------------------------
+[secondary-gie0]
+enable=0  # Set to 1 to activate
+gpu-id=0
+config-file=config_infer_secondary.txt
+model-engine-file=../models/secondary_classifier.engine
+# Batch size for secondary models can be high (e.g., 16) if many faces/objects appear at once.
+batch-size=16
+gie-unique-id=2
+# CRITICAL: Wait for gie-unique-id=1 (Primary Detector) to finish.
+operate-on-gie-id=1
+# ONLY run this classifier on Class 0 (e.g., "Face" or "Car").
+operate-on-class-ids=0
+
+# ------------------------------------------------------------------------------
+# 8. NVDS-ANALYTICS (SPATIAL RULES)
+# Advanced plugin for drawing virtual lines and zones (Line crossing, Loitering).
+# ------------------------------------------------------------------------------
+[nvds-analytics]
+enable=0
+config-file=config_nvdsanalytics.txt
+
+# ------------------------------------------------------------------------------
+# 9. ON-SCREEN DISPLAY (OSD)
+# Draws the bounding boxes, text, and polygons onto the video frames.
+# ------------------------------------------------------------------------------
+[osd]
+enable=1
+gpu-id=0
+# Thickness of bounding box borders.
+border-width=2
+# Text formatting
+text-size=15
+text-color=1;1;1;1;      # R;G;B;Alpha (White)
+text-bg-color=0;0;0;1;   # R;G;B;Alpha (Black)
+font=Serif
+# 1 = Display pipeline clock time on screen.
+show-clock=0
+
+# ------------------------------------------------------------------------------
+# 10. OUTPUT SINKS (WHERE DOES THE VIDEO GO?)
+# Multiple sinks can be used (e.g., Display on screen AND save to file).
+# ------------------------------------------------------------------------------
+
+# SINK A: Standard Screen Display
+[sink0]
+enable=1
+# TYPE 1 = Fakesink (No output, purely for benchmark testing).
+# TYPE 2 = EGL sink (Standard window display for Linux desktop).
+# TYPE 3 = File sink (Save to .mp4 or .mkv).
+# TYPE 4 = RTSP Out (Turn DeepStream into an RTSP server to broadcast the results).
+type=2
+sync=0
+gpu-id=0
+
+# SINK B: Save to File (Example)
+[sink1]
+enable=0
+type=3
+# 1 = mp4, 2 = mkv
+container=1
+# 1 = h264, 2 = h265
+codec=1
+output-file=pipeline_output.mp4
+# Bitrate in bits per second (4000000 = 4 Mbps)
+bitrate=4000000
+
+# SINK C: RTSP Server Broadcast (Example)
+[sink2]
+enable=0
+type=4
+# 1 = h264, 2 = h265
+codec=1
+# The port clients will connect to (rtsp://target_ip:8554/ds-test)
+rtsp-port=8554
+bitrate=4000000
+
+# ------------------------------------------------------------------------------
+# 11. CLOUD MESSAGING (KAFKA / MQTT)
+# Extracts metadata (JSON) and sends it to a server, bypassing video output.
+# ------------------------------------------------------------------------------
+[message-converter]
+enable=0
+msg-conv-payload-type=0  # 0 = DeepStream schema, 1 = Minimal schema
+
+[message-broker]
+enable=0
+# Use Kafka or MQTT libraries depending on the backend
+proto-lib=/opt/nvidia/deepstream/deepstream/lib/libnvds_kafka_proto.so
+# Target server IP and topic
+conn-str=127.0.0.1;9092;my_ai_topic
+topic=my_ai_topic

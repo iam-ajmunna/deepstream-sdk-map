@@ -1,0 +1,129 @@
+[application]
+enable-perf-measurement=1
+perf-measurement-interval-sec=2
+
+[tiled-display]
+enable=1
+rows=2
+columns=2
+width=1920
+height=1080
+gpu-id=0
+
+# ========================================================
+# CAMERAS (NON-BLOCKING CONFIGURATION)
+# ========================================================
+
+[source0]
+enable=1
+type=4
+uri=rtsp://admin:YOUR_PASS@192.168.10.50:554/stream1
+num-sources=1
+gpu-id=0
+cudadec-memtype=0
+
+[source1]
+enable=1
+type=4
+uri=rtsp://admin:YOUR_PASS@192.168.10.55:554/stream1
+num-sources=1
+gpu-id=0
+cudadec-memtype=0
+
+[source2]
+enable=1
+type=4
+uri=rtsp://admin:YOUR_PASS@192.168.10.10:554/stream1
+num-sources=1
+gpu-id=0
+cudadec-memtype=0
+
+# ========================================================
+# MULTIPLEXER (THE INDUSTRIAL TRAFFIC CONTROLLER)
+# ========================================================
+[streammux]
+gpu-id=0
+live-source=1
+# batch-size set to 2 to match our 2 cameras perfectly
+batch-size=2
+# CRITICAL: 40ms timeout. If a camera lags, drop the frame, DO NOT BLOCK.
+batched-push-timeout=40000
+width=1920
+height=1080
+enable-padding=0
+nvbuf-memory-type=0
+
+# ========================================================
+# PRIMARY AI (OUR OBJECT / FACE DETECTOR)
+# ========================================================
+[primary-gie]
+enable=1
+gpu-id=0
+# Point this to our exported ONNX model
+model-engine-file=../models/detector.onnx_b3_gpu0_fp16.engine
+batch-size=2
+interval=0
+gie-unique-id=1
+nvbuf-memory-type=0
+# This file will tell DeepStream how to parse our custom ONNX output
+config-file=config_infer_primary.txt
+
+# ========================================================
+# TRACKER (NVIDIA NvDCF)
+# ========================================================
+[tracker]
+enable=1
+tracker-width=640
+tracker-height=384
+ll-lib-file=/opt/nvidia/deepstream/deepstream/lib/libnvds_nvmultiobjecttracker.so
+# Use the highly optimized NvDCF tracker for industrial stability
+ll-config-file=/opt/nvidia/deepstream/deepstream/samples/configs/deepstream-app/config_tracker_NvDCF_perf.yml
+gpu-id=0
+display-tracking-id=1
+
+# ========================================================
+# SECONDARY AI (FACE RECOGNITION - COMMENTED OUT)
+# ========================================================
+# [secondary-gie0]
+# enable=1
+# model-engine-file=../models/recognizer.onnx_b3_gpu0_fp16.engine
+# gpu-id=0
+# batch-size=2
+# gie-unique-id=2
+# operate-on-gie-id=1
+# operate-on-class-ids=0; # Assuming class 0 from primary is "Face"
+# config-file=config_infer_secondary.txt
+
+# ========================================================
+# CLOUD / API INTEGRATION (FOR YOUR WHATSAPP BOT)
+# ========================================================
+# This comment out part is for Extra work if needed.
+
+# DeepStream can natively send JSON payloads to Kafka/MQTT brokers.
+# Our API server can listen to this broker to trigger the WhatsApp bot.
+# [message-converter]
+# enable=1
+# msg-conv-payload-type=0
+# 
+# [message-broker]
+# enable=1
+# proto-lib=/opt/nvidia/deepstream/deepstream/lib/libnvds_kafka_proto.so
+# conn-str=localhost;9092;ha_meem_alerts
+# topic=ha_meem_alerts
+
+[osd]
+enable=1
+gpu-id=0
+border-width=2
+text-size=15
+text-color=1;1;1;1;
+text-bg-color=0.3;0.3;0.3;1
+font=Serif
+
+[sink0]
+enable=1
+# type=2 renders to standard display
+type=2
+sync=0
+gpu-id=0
+nvbuf-memory-type=0
